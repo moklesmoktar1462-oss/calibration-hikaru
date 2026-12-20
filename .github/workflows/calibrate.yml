@@ -1,0 +1,67 @@
+name: calibrate
+
+on:
+  workflow_dispatch:
+    inputs:
+      shard_list:
+        description: 'JSON array of shard indices to run in this dispatch'
+        default: '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]'
+      shards:
+        description: 'total number of shards the set is divided into'
+        default: '20'
+      limit:
+        description: 'max games per shard, 0 means all of its shard'
+        default: '0'
+      depth:
+        description: 'engine depth per position'
+        default: '18'
+      movetime:
+        description: 'engine milliseconds per position'
+        default: '700'
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        shard: ${{ fromJSON(inputs.shard_list) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Review this shard
+        run: |
+          node run.mjs --shard ${{ matrix.shard }} --shards ${{ inputs.shards }} \
+            --limit ${{ inputs.limit }} --depth ${{ inputs.depth }} --movetime ${{ inputs.movetime }} \
+            --out results-${{ matrix.shard }}.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-${{ matrix.shard }}
+          path: results-${{ matrix.shard }}.json
+          if-no-files-found: warn
+
+  merge:
+    needs: review
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: results-*
+          merge-multiple: true
+      - name: Merge shards
+        run: node merge.mjs artifacts calibration-results.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: calibration-results
+          path: calibration-results.json
